@@ -1,0 +1,70 @@
+name: GHCR prune
+
+on:
+  schedule:
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: "Number of recent image versions to keep"
+        required: false
+        default: "30"
+      min_age_days:
+        description: "Never delete versions younger than this many days"
+        required: false
+        default: "7"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prune:
+    name: Prune old GHCR image versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old container package versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ github.event.repository.name }}
+          KEEP: ${{ inputs.keep || '30' }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '7' }}
+        run: |
+          set -euo pipefail
+          owner_type="$(gh api "/users/$OWNER" --jq .type 2>/dev/null || echo User)"
+          if [ "$owner_type" = "Organization" ]; then
+            base="/orgs/$OWNER"
+          else
+            base="/users/$OWNER"
+          fi
+          pkg="${PACKAGE,,}"
+          if ! gh api --paginate "$base/packages/container/$pkg/versions?per_page=100" > /tmp/versions-pages.json 2>/tmp/versions-error.txt; then
+            if grep -q 'HTTP 404' /tmp/versions-error.txt; then
+              echo "package $pkg does not exist yet; nothing to prune"
+              exit 0
+            fi
+            cat /tmp/versions-error.txt >&2
+            exit 1
+          fi
+          versions="$(jq -s 'add // []' /tmp/versions-pages.json)"
+          total="$(jq 'length' <<<"$versions")"
+          cutoff="$(date -u -d "$MIN_AGE_DAYS days ago" +%s)"
+          to_delete="$(jq -c --argjson keep "$KEEP" --argjson cutoff "$cutoff" '
+            (sort_by(.created_at) | reverse) as $sorted
+            | $sorted
+            | to_entries[]
+            | select(.key >= $keep)
+            | .value
+            | select((.created_at | fromdateiso8601) < $cutoff)
+            | select((.metadata.container.tags // []) | index("latest") | not)
+            | {id, tags: (.metadata.container.tags // []), created_at}
+          ' <<<"$versions" | jq -s '.')"
+          count="$(jq 'length' <<<"$to_delete")"
+          echo "package=$pkg total=$total keep=$KEEP min_age_days=$MIN_AGE_DAYS to_delete=$count"
+          jq -c '.[]' <<<"$to_delete" | while IFS= read -r row; do
+            id="$(jq -r .id <<<"$row")"
+            echo "deleting version $id ($(jq -r '.created_at + " " + ((.tags // []) | join(","))' <<<"$row"))"
+            gh api -X DELETE "$base/packages/container/$pkg/versions/$id"
+          done
+          echo "kept newest $KEEP versions and anything newer than $MIN_AGE_DAYS days"
