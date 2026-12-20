@@ -4,8 +4,8 @@ Opinionated starting point for ele-a-be applications:
 
 - **Backend**: Go 1.26, standard library HTTP server (`/healthz`, `/api/info`), embedded SPA.
 - **Frontend**: Svelte 5 + Vite + Tailwind CSS v4, localized UI (`en`, `es`, `fr`, `de`, `pt`, `it`), minimal dark design.
-- **Build**: Nix flake (`nix build .#container`) producing a reproducible OCI image.
-- **CI/CD**: GitHub Actions builds the image, pushes it to `ghcr.io/<owner>/<repo>:<sha>` and requests a preview deployment from the Hub at `https://deploy.ele-a-be.com/api/deployments/preview` (secret `HUB_DEPLOY_TOKEN`).
+- **Build & tests**: Nix flake (`nix flake check` runs the Go HTTP handler tests in `main_test.go`; `nix build .#container` produces a reproducible OCI image).
+- **CI/CD**: GitHub Actions runs `nix flake check`, builds the image, pushes it to `ghcr.io/<owner>/<repo>:<sha>` and requests a preview deployment from the Hub at `https://deploy.ele-a-be.com/api/deployments/preview` (secret `HUB_DEPLOY_TOKEN`). A failing test blocks the preview, production deploy and agent auto-merge.
 
 ## Local development
 

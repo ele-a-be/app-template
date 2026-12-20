@@ -28,14 +28,11 @@ type info struct {
 	Version  string `json:"version"`
 }
 
-func main() {
-	addr := ":" + env("PORT", "8080")
-	envName := env("APP_ENV", "development")
+func newHandler(envName, hostname string) http.Handler {
 	staticFS, err := fs.Sub(webAssets, "web/dist")
 	if err != nil {
 		log.Fatalf("app: embedded assets: %v", err)
 	}
-	hostname, _ := os.Hostname()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -75,10 +72,17 @@ func main() {
 		}
 		fileServer.ServeHTTP(w, r)
 	})
+	return logRequests(mux)
+}
+
+func main() {
+	addr := ":" + env("PORT", "8080")
+	envName := env("APP_ENV", "development")
+	hostname, _ := os.Hostname()
 
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           logRequests(mux),
+		Handler:           newHandler(envName, hostname),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

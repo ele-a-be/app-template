@@ -2,8 +2,10 @@
 
 - Work only in a feature branch named `agent/<short-slug>`; never push directly
   to `main`.
-- Make the smallest complete change, run the available checks/builds, then
-  commit with a clear message and push the branch to `origin`.
+- Make the smallest complete change, run `nix flake check` (or at least
+  `go test ./...` after a frontend build) and `nix build .#container` when the
+  change affects packaging, then commit with a clear message and push the
+  branch to `origin`.
 - Pushing an `agent/**` branch triggers this pipeline automatically:
   1. Nix builds the OCI image and pushes `ghcr.io/<repo>:<sha>`.
   2. The Hub deploys a preview at
