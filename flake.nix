@@ -18,7 +18,7 @@
             pname = "app-template-web";
             inherit version;
             src = ./web;
-            npmDepsHash = pkgs.lib.fakeHash;
+            npmDepsHash = "sha256-QogRALGOqvp602IlPSqn/mDT/qi0HJxn9UjLC31Mm64=";
             nativeBuildInputs = [ pkgs.nodejs ];
             installPhase = ''
               runHook preInstall
