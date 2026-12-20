@@ -65,3 +65,42 @@ jobs:
             -d "$payload" | tee /tmp/production.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Production: $(jq -r '.deployment.url' /tmp/production.json)" >> "$GITHUB_STEP_SUMMARY"
+
+  agent-promote:
+    needs: preview
+    if: startsWith(github.ref, 'refs/heads/agent/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Create and merge PR after preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BRANCH="${GITHUB_REF_NAME}"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Agent: ${BRANCH#agent/}" \
+            --body "Automated agent change from branch \`${BRANCH}\`. Preview pipeline: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -z "$PR" ] || [ "$PR" = "null" ]; then echo "no open PR found for $BRANCH" >&2; exit 1; fi
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+      - name: Request production deployment after merge
+        env:
+          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          payload=$(jq -n \
+            --arg repo "${{ github.repository }}" \
+            --arg ref "main" \
+            --arg sha "${{ github.sha }}" \
+            --arg image "$IMAGE" \
+            '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
+          curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/production" \
+            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$payload" | tee /tmp/production.json
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Production (agent branch merged): $(jq -r '.deployment.url' /tmp/production.json)" >> "$GITHUB_STEP_SUMMARY"

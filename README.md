@@ -25,3 +25,5 @@ The server listens on `PORT` (default `8080`). `APP_ENV` labels the runtime (`de
    `https://<repo>-<sha7>.preview.ele-a-be.com` (basic auth credentials are shown in the Hub).
 4. Pushes to `main` also deploy production at `https://<repo>.apps.ele-a-be.com` with blue/green
    replacement and automatic rollback if the new container fails `/healthz`.
+5. Agents push `agent/<slug>` branches; after the preview job succeeds, a workflow job opens a PR,
+   squash-merges it into `main` and deploys production using the same image. See `AGENTS.md`.
