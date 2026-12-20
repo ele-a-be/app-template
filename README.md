@@ -23,3 +23,5 @@ The server listens on `PORT` (default `8080`). `APP_ENV` labels the runtime (`de
 2. Add the `HUB_DEPLOY_TOKEN` Actions secret (same value as the Hub's `hub_deploy_token`).
 3. Push any commit; the workflow builds the image, publishes it and asks the Hub for a preview at
    `https://<repo>-<sha7>.preview.ele-a-be.com` (basic auth credentials are shown in the Hub).
+4. Pushes to `main` also deploy production at `https://<repo>.apps.ele-a-be.com` with blue/green
+   replacement and automatic rollback if the new container fails `/healthz`.

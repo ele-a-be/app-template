@@ -41,3 +41,27 @@ jobs:
             -d "$payload" | tee /tmp/preview.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Preview: $(jq -r '.deployment.url' /tmp/preview.json)" >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    needs: preview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request production deployment
+        env:
+          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          payload=$(jq -n \
+            --arg repo "${{ github.repository }}" \
+            --arg ref "${{ github.ref_name }}" \
+            --arg sha "${{ github.sha }}" \
+            --arg image "$IMAGE" \
+            '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
+          curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/production" \
+            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$payload" | tee /tmp/production.json
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Production: $(jq -r '.deployment.url' /tmp/production.json)" >> "$GITHUB_STEP_SUMMARY"
