@@ -1,0 +1,43 @@
+name: Preview
+
+on:
+  push:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871 # v4.2.1
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Build OCI image with Nix
+        run: nix build .#container -o result
+      - name: Push image to GHCR
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker load -i result
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          docker tag app-template:local "$IMAGE"
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Request preview deployment
+        env:
+          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload=$(jq -n \
+            --arg repo "${{ github.repository }}" \
+            --arg ref "${{ github.ref_name }}" \
+            --arg sha "${{ github.sha }}" \
+            --arg image "$IMAGE" \
+            '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
+          curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/preview" \
+            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$payload" | tee /tmp/preview.json
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Preview: $(jq -r '.deployment.url' /tmp/preview.json)" >> "$GITHUB_STEP_SUMMARY"

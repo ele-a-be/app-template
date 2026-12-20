@@ -1,0 +1,25 @@
+# ele-a-be app template
+
+Opinionated starting point for ele-a-be applications:
+
+- **Backend**: Go 1.26, standard library HTTP server (`/healthz`, `/api/info`), embedded SPA.
+- **Frontend**: Svelte 5 + Vite + Tailwind CSS v4, localized UI (`en`, `es`, `fr`, `de`, `pt`, `it`), minimal dark design.
+- **Build**: Nix flake (`nix build .#container`) producing a reproducible OCI image.
+- **CI/CD**: GitHub Actions builds the image, pushes it to `ghcr.io/<owner>/<repo>:<sha>` and requests a preview deployment from the Hub at `https://deploy.ele-a-be.com/api/deployments/preview` (secret `HUB_DEPLOY_TOKEN`).
+
+## Local development
+
+```sh
+nix develop
+cd web && npm install && npm run build && cd ..
+go run .
+```
+
+The server listens on `PORT` (default `8080`). `APP_ENV` labels the runtime (`development`, `preview`, `production`).
+
+## Create an app
+
+1. Use this repository as a template (`gh repo create ele-a-be/<app> --template ele-a-be/app-template --public`).
+2. Add the `HUB_DEPLOY_TOKEN` Actions secret (same value as the Hub's `hub_deploy_token`).
+3. Push any commit; the workflow builds the image, publishes it and asks the Hub for a preview at
+   `https://<repo>-<sha7>.preview.ele-a-be.com` (basic auth credentials are shown in the Hub).
