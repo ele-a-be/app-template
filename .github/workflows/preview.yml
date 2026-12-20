@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 jobs:
   preview:
@@ -27,10 +28,13 @@ jobs:
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
       - name: Request preview deployment
-        env:
-          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
+          OIDC_TOKEN=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=ele-a-be-hub" | jq -r '.value')
+          if [ -z "$OIDC_TOKEN" ] || [ "$OIDC_TOKEN" = "null" ]; then
+            echo "failed to obtain GitHub Actions OIDC token" >&2
+            exit 1
+          fi
           payload=$(jq -n \
             --arg repo "${{ github.repository }}" \
             --arg ref "${{ github.ref_name }}" \
@@ -38,7 +42,7 @@ jobs:
             --arg image "$IMAGE" \
             '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
           curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/preview" \
-            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$payload" | tee /tmp/preview.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -50,10 +54,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Request production deployment
-        env:
-          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
+          OIDC_TOKEN=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=ele-a-be-hub" | jq -r '.value')
+          if [ -z "$OIDC_TOKEN" ] || [ "$OIDC_TOKEN" = "null" ]; then
+            echo "failed to obtain GitHub Actions OIDC token" >&2
+            exit 1
+          fi
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
           payload=$(jq -n \
             --arg repo "${{ github.repository }}" \
@@ -62,7 +69,7 @@ jobs:
             --arg image "$IMAGE" \
             '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
           curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/production" \
-            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$payload" | tee /tmp/production.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -75,6 +82,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
     steps:
       - name: Create and merge PR after preview
         env:
@@ -89,10 +97,13 @@ jobs:
           if [ -z "$PR" ] || [ "$PR" = "null" ]; then echo "no open PR found for $BRANCH" >&2; exit 1; fi
           gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
       - name: Request production deployment after merge
-        env:
-          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
+          OIDC_TOKEN=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=ele-a-be-hub" | jq -r '.value')
+          if [ -z "$OIDC_TOKEN" ] || [ "$OIDC_TOKEN" = "null" ]; then
+            echo "failed to obtain GitHub Actions OIDC token" >&2
+            exit 1
+          fi
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
           payload=$(jq -n \
             --arg repo "${{ github.repository }}" \
@@ -101,7 +112,7 @@ jobs:
             --arg image "$IMAGE" \
             '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
           curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/production" \
-            -H "Authorization: Bearer ${HUB_DEPLOY_TOKEN}" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$payload" | tee /tmp/production.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
