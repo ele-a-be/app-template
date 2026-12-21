@@ -1,4 +1,4 @@
-name: Preview
+name: Preview and production
 
 on:
   push:
@@ -14,11 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@eef61447b9ff4aafe5dcd4e0bbf5d482be7e7871 # v4.2.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Scan for committed secrets
+        run: nix shell nixpkgs#gitleaks -c gitleaks detect --no-git --source . --redact --exit-code 1
       - name: Verify flake and tests
         run: nix flake check
       - name: Build OCI image with Nix
+        if: github.event.repository.name != 'app-template'
         run: nix build .#container -o result
       - name: Push image to GHCR
+        if: github.event.repository.name != 'app-template'
         run: |
           set -euo pipefail
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -28,6 +32,7 @@ jobs:
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
       - name: Request preview deployment
+        if: github.event.repository.name != 'app-template'
         run: |
           set -euo pipefail
           OIDC_TOKEN=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=ele-a-be-hub" | jq -r '.value')
@@ -50,7 +55,7 @@ jobs:
 
   production:
     needs: preview
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.repository.name != 'app-template'
     runs-on: ubuntu-latest
     steps:
       - name: Request production deployment
@@ -74,46 +79,3 @@ jobs:
             -d "$payload" | tee /tmp/production.json
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Production: $(jq -r '.deployment.url' /tmp/production.json)" >> "$GITHUB_STEP_SUMMARY"
-
-  agent-promote:
-    needs: preview
-    if: startsWith(github.ref, 'refs/heads/agent/')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-      id-token: write
-    steps:
-      - name: Create and merge PR after preview
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          BRANCH="${GITHUB_REF_NAME}"
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-            --title "Agent: ${BRANCH#agent/}" \
-            --body "Automated agent change from branch \`${BRANCH}\`. Preview pipeline: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
-          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')
-          if [ -z "$PR" ] || [ "$PR" = "null" ]; then echo "no open PR found for $BRANCH" >&2; exit 1; fi
-          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
-      - name: Request production deployment after merge
-        run: |
-          set -euo pipefail
-          OIDC_TOKEN=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=ele-a-be-hub" | jq -r '.value')
-          if [ -z "$OIDC_TOKEN" ] || [ "$OIDC_TOKEN" = "null" ]; then
-            echo "failed to obtain GitHub Actions OIDC token" >&2
-            exit 1
-          fi
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
-          payload=$(jq -n \
-            --arg repo "${{ github.repository }}" \
-            --arg ref "main" \
-            --arg sha "${{ github.sha }}" \
-            --arg image "$IMAGE" \
-            '{repo:$repo, ref:$ref, sha:$sha, image:$image}')
-          curl -fsS -X POST "https://deploy.ele-a-be.com/api/deployments/production" \
-            -H "Authorization: Bearer ${OIDC_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d "$payload" | tee /tmp/production.json
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Production (agent branch merged): $(jq -r '.deployment.url' /tmp/production.json)" >> "$GITHUB_STEP_SUMMARY"
